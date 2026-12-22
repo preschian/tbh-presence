@@ -366,7 +366,8 @@ internal sealed class OfferingRunner
             if (!GameInterop.IsOfferingMaterial(item.ItemKey)) continue;
             try
             {
-                if (candidate.Go_ManualLock != null && candidate.Go_ManualLock.activeInHierarchy) continue;
+                if (candidate._manualLockRoot != null && candidate._manualLockRoot.activeInHierarchy) continue;
+                if (candidate._manualLockIcon != null && candidate._manualLockIcon.gameObject.activeInHierarchy) continue;
                 if (candidate.m_reservedIcon != null && candidate.m_reservedIcon.activeInHierarchy) continue;
             }
             catch { continue; }

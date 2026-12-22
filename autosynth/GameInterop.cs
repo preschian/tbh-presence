@@ -21,6 +21,7 @@ internal static class GameInterop
     static bool _obfResolved;
     static Exception _resolveError;
     static PropertyInfo _pRecipeType, _pInnerButton, _pIsOn, _pCubeItemData, _pItemInfoData;
+    static PropertyInfo _pAutoFillCategory;
     static PropertyInfo _pRecipeSlotType, _pInvSlotItem, _pInvItemInfo;
     static PropertyInfo _pCubeSourceType, _pCubeUniqueId;
     static Type _tSlotRef;
@@ -150,6 +151,12 @@ internal static class GameInterop
         return ints[index];
     }
 
+    static readonly HashSet<string> UnityLifecycleMethods = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Awake", "Start", "OnEnable", "OnDisable", "OnDestroy",
+        "Update", "LateUpdate", "FixedUpdate", "Reset",
+    };
+
     static MethodInfo[] SubRecipeActions()
     {
         // Include subclass and base handlers. The exact names are randomized every
@@ -161,6 +168,8 @@ internal static class GameInterop
             foreach (var m in type.GetMethods(DeclInstance))
             {
                 if (m.IsSpecialName || m.ReturnType != typeof(void) || m.GetParameters().Length != 0)
+                    continue;
+                if (UnityLifecycleMethods.Contains(m.Name))
                     continue;
                 bool duplicate = false;
                 foreach (var old in result)
@@ -190,7 +199,7 @@ internal static class GameInterop
         return null;
     }
 
-    // Box inventory singleton (still `bcr` @1.3.2, was `bbd` @1.2.8): static self-property + instance
+    // Box inventory singleton (`bxe` @1.4.2, was `bxd` @1.4.0, `bcr` @1.3.2): static self-property + instance
     // Int32(EBoxType, EContentType) / OpenBoxStats(EBoxType, EContentType).
     // Names reshuffle each patch. 1.02 split stacks by EContentType (NONE vs PLAGUE).
     static void ResolveBoxInventory()
@@ -397,6 +406,9 @@ internal static class GameInterop
         _pInnerButton = OnlyProp(typeof(ButtonBase), typeof(UnityEngine.UI.Button), true);
         _pIsOn = OnlyProp(typeof(ToggleButton), typeof(bool), true);
         _pCubeItemData = OnlyProp(typeof(CubeInData), typeof(CubeItemData), false);
+        _pAutoFillCategory =
+            typeof(AutoFillCategoryChangerButton).GetProperty("_autoFillCategory", DeclInstance)
+            ?? FirstPropNamed(typeof(AutoFillCategoryChangerButton), "EAutoFillCategory");
         _pRuneNodeLevelInfos = PropsOfType(typeof(RuneNode), typeof(RuneLevelInfoData));
         _pRuneNodeSave = FirstPropNamed(typeof(RuneNode), "RuneSaveData");
         _pRuneLevelCost = IntPropAt(typeof(RuneLevelInfoData), 3);
@@ -433,6 +445,7 @@ internal static class GameInterop
             "interop resolved: " +
             $"ERecipeType={PName(_pRecipeType)}, innerButton={PName(_pInnerButton)}, " +
             $"isOn={PName(_pIsOn)}, cubeItemData={PName(_pCubeItemData)}, " +
+            $"autoFillCategory={PName(_pAutoFillCategory)}, " +
             $"runeNodeInfo=[{runeNodeInfos}], runeNodeSave={PName(_pRuneNodeSave)}, " +
             $"runeCost={PName(_pRuneLevelCost)}, runeTooltipBind={MName(_mRuneTooltipBind)}, " +
             $"subRecipeOpen={MName(_mSubRecipeOpen)}, " +
@@ -621,8 +634,29 @@ internal static class GameInterop
         }
     }
 
+    internal static bool MatchesSynthesisType(AutoFillCategoryChangerButton button, int synthesisType)
+    {
+        Resolve();
+        if (button == null || _pAutoFillCategory == null) return false;
+        object val;
+        try { val = _pAutoFillCategory.GetValue(button); }
+        catch { return false; }
+        if (val == null) return false;
+        string wanted = synthesisType switch
+        {
+            0 => "Gear",
+            1 => "Accessory",
+            2 => "Material",
+            _ => null,
+        };
+        if (wanted != null && string.Equals(val.ToString(), wanted, StringComparison.OrdinalIgnoreCase))
+            return true;
+        try { return Convert.ToInt32(val) == synthesisType + 1; }
+        catch { return false; }
+    }
+
     // UI_Main keeps stable button_* names across patches; only the wrapper type
-    // (still `bds` @1.3.2, was `bbs` @1.2.8) is obfuscated. BepInEx interop exposes
+    // (`byj` @1.4.2, was `byi` @1.4.0, `bds` @1.3.2) is obfuscated. BepInEx interop exposes
     // IL2CPP instance fields as properties, so resolve via GetProperty (not GetField).
     static ToggleButton FromMainUi(string label)
     {
@@ -1148,7 +1182,7 @@ internal static class GameInterop
     }
 
     // Stage progress lives on CommonSaveData, reached through the save-data holder
-    // (still `bfk` @1.3.2, was `bde` @1.2.8): a MonoBehaviour singleton that
+    // (`cas` @1.4.2, was `car` @1.4.0, `bfk` @1.3.2): a MonoBehaviour singleton that
     // exposes one or more PlayerSaveData properties. PlayerSaveData / CommonSaveData keep real names.
     static void ResolveSaveHolder()
     {

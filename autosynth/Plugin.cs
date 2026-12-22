@@ -17,7 +17,7 @@ namespace TbhAutoSynth;
 [BepInPlugin("com.pres.tbh.autosynth", "TBH Auto Synthesis", AutoSynthPlugin.Version)]
 public class AutoSynthPlugin : BasePlugin
 {
-    internal const string Version = "0.35.0";
+    internal const string Version = "0.35.2";
 
     internal static ManualLogSource Logger;
     private static ConfigFile _conf;
@@ -914,7 +914,7 @@ public class AutoSynthBehaviour : MonoBehaviour
                                 "recipe select: UI not available; continuing with the currently selected recipe " +
                                 "(will keep checking each cycle - opening the recipe dropdown once in-game also fixes it)");
                     }
-                    GameInterop.Click(cube.m_synthesisAutoFillButton, "auto-fill", cubeLoud);
+                    GameInterop.Click(cube._categoryAutoFillButton, "auto-fill", cubeLoud);
                     _phase = Phase.Synth;
                     _nextTick = Time.unscaledTime + AutoSynthPlugin.AfterFillDelay;
                     break;
@@ -1025,14 +1025,14 @@ private System.Collections.Generic.Dictionary<int, int> _gradeByItemKey;
     {
         try
         {
-            var combo = cube.m_synthesisItemTypeButton;
+            var combo = cube._autoFillCategoryComboBoxButton;
             if (combo == null) return TypeSelectResult.Pending;
             var buttons = combo.m_buttons;
             if (buttons == null || buttons.Count == 0) return TypeSelectResult.Pending;
             for (int i = 0; i < buttons.Count; i++)
             {
                 var b = buttons[i];
-                if (b == null || (int)b.m_synthesisItemType != type) continue;
+                if (b == null || !GameInterop.MatchesSynthesisType(b, type)) continue;
                 var btn = b.m_button;
                 if (btn != null && btn.onClick != null)
                 {
@@ -1060,8 +1060,15 @@ private System.Collections.Generic.Dictionary<int, int> _gradeByItemKey;
         {
             var combos = UnityEngine.Object.FindObjectsOfType<SubRecipeComboBoxButton>(true);
             SubRecipeComboBoxButton synth = null;
+            SubRecipeComboBoxButton singleNonDungeon = null;
+            int nonDungeonCount = 0;
             foreach (var c in combos)
-                if (c != null && GameInterop.RecipeTypeOf(c) == ERecipeType.SYNTHESIS) { synth = c; break; }
+            {
+                if (c == null || c.m_isDungeonDifficultyBox) continue;
+                nonDungeonCount++;
+                singleNonDungeon = c;
+                if (GameInterop.RecipeTypeOf(c) == ERecipeType.SYNTHESIS) { synth = c; break; }
+            }
             if (synth == null)
             {
                 // second path: the main recipe button holds a reference to its sub combo
@@ -1069,18 +1076,18 @@ private System.Collections.Generic.Dictionary<int, int> _gradeByItemKey;
                 foreach (var m in mains)
                 {
                     var sc = m != null ? m.m_subRecipeComboBoxButton : null;
-                    if (sc != null && GameInterop.RecipeTypeOf(sc) == ERecipeType.SYNTHESIS) { synth = sc; break; }
+                    if (sc != null && !sc.m_isDungeonDifficultyBox && GameInterop.RecipeTypeOf(sc) == ERecipeType.SYNTHESIS) { synth = sc; break; }
                 }
                 if (synth == null)
                 {
-                    // bfyp is set lazily; with a single sub combo in the scene and the
+                    // bfyp is set lazily; with a single non-dungeon sub combo in the scene and the
                     // cube showing its synthesis UI, that one combo must be ours
                     var cube = FindCube();
-                    bool synthUiActive = cube != null && cube.m_synthesisToggleButtonParent != null
-                        && cube.m_synthesisToggleButtonParent.activeInHierarchy;
-                    if (combos.Length == 1 && combos[0] != null && synthUiActive)
+                    bool synthUiActive = cube != null && cube._autoFillGroupParent != null
+                        && cube._autoFillGroupParent.activeInHierarchy;
+                    if (nonDungeonCount == 1 && singleNonDungeon != null && synthUiActive)
                     {
-                        synth = combos[0];
+                        synth = singleNonDungeon;
                         AutoSynthPlugin.Logger.LogInfo(
                             "recipe select: single sub-recipe combo present while synthesis UI is active, using it");
                     }
@@ -1089,7 +1096,7 @@ private System.Collections.Generic.Dictionary<int, int> _gradeByItemKey;
                         if (loud)
                             AutoSynthPlugin.Logger.LogWarning(
                                 $"recipe select: SYNTHESIS sub-recipe combo not found yet " +
-                                $"(sub combos: {combos.Length}, main combos: {mains.Length}, synthUi: {synthUiActive}), will retry");
+                                $"(sub combos: {combos.Length}, non-dungeon: {nonDungeonCount}, main combos: {mains.Length}, synthUi: {synthUiActive}), will retry");
                         return false;
                     }
                 }
@@ -1384,10 +1391,10 @@ private System.Collections.Generic.Dictionary<int, int> _gradeByItemKey;
                     $"dump: cubeOpen={cube.gameObject.activeInHierarchy} " +
                     $"showMainBtn={Describe(MainMenuAccess.FindShowMainButton())} " +
                     $"cubeMenuBtn={Describe(CubeMenuButton())} " +
-                    $"autoFillBtn={Describe(cube.m_synthesisAutoFillButton)} " +
+                    $"autoFillBtn={Describe(cube._categoryAutoFillButton)} " +
                     $"autoFillToggle={Describe(cube.toggleButton_AutoFill)} " +
                     $"trigger={Describe(cube.toggleButton_Trigger)} " +
-                    $"useStorage={Describe(cube.toggleButton_UseStorage)}");
+                    $"useStorage={Describe(cube._useStashButton)}");
                 EnsureGradeMap();
                 var setter = cube.m_cubeSlotSetter;
                 var slots = setter != null ? setter.m_cubeInventorySlots : null;
@@ -1421,6 +1428,9 @@ private System.Collections.Generic.Dictionary<int, int> _gradeByItemKey;
 
     private static string Describe(ToggleButton b)
         => b == null ? "null" : $"[active={b.gameObject.activeInHierarchy} on={GameInterop.IsOn(b)}]";
+
+    private static string Describe(TwoStateButton b)
+        => b == null ? "null" : $"[active={b.gameObject.activeInHierarchy} on={(b._onObject != null && b._onObject.activeInHierarchy)}]";
 
     private bool KeyDown(KeyCode key)
     {
