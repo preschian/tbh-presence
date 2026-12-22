@@ -55,13 +55,13 @@ namespace TbhCompanion
     {
         // object fields start at +0x10 (klass +0x0, monitor +0x8)
         const long PSD_common    = 0x10;   // PlayerSaveData.commonSaveData
-        const long PSD_heroSaves = 0x68;   // PlayerSaveData.heroSaveDatas (List<HeroSaveData>)
+        const long PSD_heroSaves = 0x88;   // PlayerSaveData.heroSaveDatas (List<HeroSaveData>)
         const long CSD_playTime  = 0x20;
         const long CSD_petKey    = 0x48;   // CommonSaveData.ArrangedPetKey
         const long CSD_heroKeys  = 0x50;   // CommonSaveData.arrangedHeroKey (int[])
-        const long CSD_maxStage  = 0x5C;
-        const long CSD_stageKey  = 0x64;   // +4 @1.02.01: lastClearedStageKey inserted before this
-        const long CSD_stageWave = 0x68;
+        const long CSD_maxStage  = 0x60;   // +4 @1.4.0: ActiveFormationPresetIndex inserted at 0x5C
+        const long CSD_stageKey  = 0x68;   // +4 @1.02.01 (lastClearedStageKey), +4 @1.4.0
+        const long CSD_stageWave = 0x6C;
         const long SID_StageKey  = 0x30;   // StageInfoData
         const long SID_NameKey   = 0x38;
         const long SID_Type      = 0x40;
@@ -75,14 +75,14 @@ namespace TbhCompanion
         const long HID_ClassType = 0x48;
         const long HSD_heroKey   = 0x10;   // HeroSaveData
         const long HSD_level     = 0x14;
-        const long UU_currentCache = 0xA8; // xo.xi statics: current StageCache (bizp @1.3.2, was bizb @1.3.0)
-        const long SC_infoData   = 0x10;   // xo.StageCache.bizw (StageInfoData; was bizi @1.3.0)
+        const long UU_currentCache = 0x128; // zt.zn statics: current StageCache (bxeg @1.4.2, was bxdg +0x120 @1.4.0, xo.xi.bizp +0xA8 @1.3.2)
+        const long SC_infoData   = 0x10;   // zt.StageCache.bxeo (StageInfoData; was bxdo @1.4.0, xo.StageCache.bizw @1.3.2)
         const long KLASS_staticFields = 0xB8; // Il2CppClass.static_fields
 
         static readonly string[] DIFFS = { "NORMAL", "NIGHTMARE", "HELL", "TORMENT" };
-        static readonly string[] STYPES = { "NORMAL", "ACTBOSS", "PLAGUE", "CONTAMINACTBOSS", "EVENT" };
+        static readonly string[] STYPES = { "NORMAL", "ACTBOSS", "PLAGUE", "CONTAMINACTBOSS", "EVENT", "CRACK", "MATERIALDUNGEON", "GOLDDUNGEON", "DEEPCRACK", "GUILDBOSS" };
         static readonly string[] HCLASS = { "All", "Knight", "Ranger", "Sorcerer", "Priest", "Hunter", "Slayer" };
-        const int CACHE_VERSION = 14;
+        const int CACHE_VERSION = 15;
 
         readonly Mem _mem;
         readonly Process _proc;
@@ -275,17 +275,18 @@ namespace TbhCompanion
 
         void FindLiveStageStatics()
         {
-            // The static class 'xi' holds the live stage system. Self-validated: the
-            // static block is only accepted if its +0xA8 slot points at a StageCache
-            // instance. NOTE: 'xi' is an obfuscated class name that the game's obfuscator
+            // The static class 'zn' holds the live stage system. Self-validated: the
+            // static block is only accepted if its +0x128 slot points at a StageCache
+            // instance. NOTE: 'zn' is an obfuscated class name that the game's obfuscator
             // re-randomizes on updates (uu -> up @1.00.27 -> uq @1.01.01 -> uz @1.01.03
-            // -> vg @1.01.05 -> vy @1.02.01 -> wb @1.02.05 -> xi @1.3.0, still xi @1.3.2);
+            // -> vg @1.01.05 -> vy @1.02.01 -> wb @1.02.05 -> xi @1.3.0/1.3.2 -> zn @1.4.0..1.4.2);
             // try current and recent names so a minor rename still resolves.
             _uuStatics = 0; _scKlass = 0;
             long scKlass = _mem.FindClass("StageCache", null);
             if (scKlass == 0) return;
-            // "\0xi\0" (1.3.0, still 1.3.2), "\0wb\0" (1.02.05), "\0vy\0" (1.02.01), "\0vg\0" (1.01.05), "\0uz\0" (1.01.03), "\0uq\0" (1.01.01), "\0up\0" (1.00.27)
+            // "\0zn\0" (1.4.0..1.4.2), "\0xi\0" (1.3.0/1.3.2), "\0wb\0" (1.02.05), "\0vy\0" (1.02.01), "\0vg\0" (1.01.05), "\0uz\0" (1.01.03), "\0uq\0" (1.01.01), "\0up\0" (1.00.27)
             byte[][] namePats = {
+                new byte[] { 0x00, 0x7A, 0x6E, 0x00 },
                 new byte[] { 0x00, 0x78, 0x69, 0x00 },
                 new byte[] { 0x00, 0x77, 0x62, 0x00 },
                 new byte[] { 0x00, 0x76, 0x79, 0x00 },

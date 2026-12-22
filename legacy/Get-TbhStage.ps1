@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Reads the current stage TaskBarHero is on, live, from the running game's memory.
 
@@ -54,10 +54,10 @@ $GameExe = 'TaskBarHero'
 $OFF = @{
     # PlayerSaveData
     PSD_common      = 0x10
-    # CommonSaveData (+4 @1.02.01: lastClearedStageKey before currentStageKey)
-    CSD_maxStage    = 0x5C
-    CSD_stageKey    = 0x64
-    CSD_stageWave   = 0x68
+    # CommonSaveData (+4 @1.02.01: lastClearedStageKey; +4 @1.4.0: ActiveFormationPresetIndex at 0x5C)
+    CSD_maxStage    = 0x60
+    CSD_stageKey    = 0x68
+    CSD_stageWave   = 0x6C
     CSD_playTime    = 0x20
     CSD_petKey      = 0x48
     CSD_heroKeys    = 0x50   # int[] of deployed hero keys
@@ -66,16 +66,16 @@ $OFF = @{
     HID_HeroNameKey = 0x38
     HID_ClassType   = 0x48   # EEquipClassType
     # PlayerSaveData
-    PSD_heroSaves   = 0x68   # List<HeroSaveData>
+    PSD_heroSaves   = 0x88   # List<HeroSaveData>
     # HeroSaveData
     HSD_heroKey     = 0x10
     HSD_level       = 0x14
     HSD_unlocked    = 0x18
     HSD_exp         = 0x20
-    # xo.xi static fields (live stage system)
-    UU_currentCache = 0xA8   # xo.xi statics bizp @1.3.2 (was bizb @1.3.0): the stage currently loaded
-    # xo.StageCache
-    SC_infoData     = 0x10   # StageInfoData (bizw @1.3.2, was bizi @1.3.0)
+    # zt.zn static fields (live stage system)
+    UU_currentCache = 0x128  # zt.zn statics bxeg @1.4.2 (was bxdg +0x120 @1.4.0, xo.xi.bizp +0xA8 @1.3.2): the stage currently loaded
+    # zt.StageCache
+    SC_infoData     = 0x10   # StageInfoData (bxeo @1.4.2, was bxdo @1.4.0, xo.StageCache.bizw @1.3.2)
     # Il2CppClass
     KLASS_staticFields = 0xB8
     # StageInfoData
@@ -89,10 +89,10 @@ $OFF = @{
     SID_WaveAmount  = 0x54
 }
 $DIFF = @('NORMAL','NIGHTMARE','HELL','TORMENT')
-$STYPE = @('NORMAL','ACTBOSS','PLAGUE','CONTAMINACTBOSS','EVENT')
+$STYPE = @('NORMAL','ACTBOSS','PLAGUE','CONTAMINACTBOSS','EVENT','CRACK','MATERIALDUNGEON','GOLDDUNGEON','DEEPCRACK','GUILDBOSS')
 # EEquipClassType: each hero maps 1:1 to a class, which doubles as its name
 $HCLASS = @('All','Knight','Ranger','Sorcerer','Priest','Hunter','Slayer')
-$CACHE_VERSION = 14
+$CACHE_VERSION = 15
 
 function Get-GameStamp($proc) {
     # Key on GameAssembly.dll — patches often leave TaskBarHero.exe untouched.
@@ -156,15 +156,16 @@ function Build-HeroTable($mem) {
 }
 
 function Find-LiveStageStatics($mem) {
-    # Locates the static-field block of xo.xi (the live stage system) and the
+    # Locates the static-field block of zt.zn (the live stage system) and the
     # StageCache class pointer. Self-validating: the block is only accepted if
-    # its +0xA8 slot points at a StageCache instance.
+    # its +0x128 slot points at a StageCache instance.
     # Returns @{ Statics; ScKlass } or $null (non-fatal; save data is the fallback).
-    # NOTE: 'xi' is an obfuscated class name (uu -> up @1.00.27 -> uq @1.01.01 -> uz @1.01.03
-    # -> vg @1.01.05 -> vy @1.02.01 -> wb @1.02.05 -> xi @1.3.0, still xi @1.3.2); try current and recent names so a minor rename still resolves.
+    # NOTE: 'zn' is an obfuscated class name (uu -> up @1.00.27 -> uq @1.01.01 -> uz @1.01.03
+    # -> vg @1.01.05 -> vy @1.02.01 -> wb @1.02.05 -> xi @1.3.0/1.3.2 -> zn @1.4.0..1.4.2); try current and recent names so a minor rename still resolves.
     $scKlass = $mem.FindClass('StageCache', $null)
     if ($scKlass -eq 0) { return $null }
     $namePats = @(
+        [byte[]](0x00, 0x7A, 0x6E, 0x00),  # "\0zn\0" 1.4.0..1.4.2
         [byte[]](0x00, 0x78, 0x69, 0x00),  # "\0xi\0" 1.3.0, still 1.3.2
         [byte[]](0x00, 0x77, 0x62, 0x00),  # "\0wb\0" 1.02.05
         [byte[]](0x00, 0x76, 0x79, 0x00),  # "\0vy\0" 1.02.01
@@ -287,7 +288,7 @@ function Resolve-Targets($mem, $proc) {
 }
 
 function Read-Stage($mem, $ctx) {
-    # stage identity: prefer the live loaded stage (wh.wb.bgqa -> StageInfoData),
+    # stage identity: prefer the live loaded stage (zt.zn.bxeg -> StageInfoData),
     # which flips the moment a new stage loads; save data lags until autosave.
     $key = 0
     $source = 'save'

@@ -29,7 +29,7 @@ On each launch the reader:
    object (fixed for the process lifetime → cheap to re-read each poll).
 4. Enumerates all `StageInfoData` and `HeroInfoData` instances once to build
    lookup tables (`stageKey -> {...}`, `heroKey -> class name`).
-5. For the **live** current stage it also resolves the `xo.xi` static-field
+5. For the **live** current stage it also resolves the `zt.zn` static-field
    block and reads `StageCache -> StageInfoData` from it — see below.
 
 Because everything is resolved by class name, the tool keeps working across game
@@ -39,18 +39,18 @@ a patch, re-dump (below) and update the offsets.
 ### Live stage vs. saved stage
 
 `CommonSaveData.currentStageKey` only updates when the game autosaves, so it lags
-behind stage changes. The reader prefers the **live stage system**: the `xo.xi`
-class holds a static `StageCache` (`bgqa`) for the currently loaded stage, and
+behind stage changes. The reader prefers the **live stage system**: the `zt.zn`
+class holds a static `StageCache` (`bxeg`) for the currently loaded stage, and
 that flips the instant a new stage loads.
 
-`xo.xi` has no unique class-name string to scan for (it's an obfuscated short
+`zt.zn` has no unique class-name string to scan for (it's an obfuscated short
 name that the obfuscator re-randomizes on updates — `vb.uu` → `uw.up` @1.00.27 →
-`ux.uq` @1.01.01 → `vf.uz` @1.01.03 → `vm.vg` @1.01.05 → `we.vy` @1.02.01 → `wh.wb` @1.02.05 → `xo.xi` @1.3.0, still `xo.xi` @1.3.2), so it's located by:
+`ux.uq` @1.01.01 → `vf.uz` @1.01.03 → `vm.vg` @1.01.05 → `we.vy` @1.02.01 → `wh.wb` @1.02.05 → `xo.xi` @1.3.0..1.3.2 → `zt.zn` @1.4.0..1.4.2), so it's located by:
 
-1. scanning for the `"xi"` name string (also tries recent `"wb"` / `"vy"` / `"vg"` / `"uz"` / `"uq"` / `"up"`),
+1. scanning for the `"zn"` name string (also tries recent `"xi"` / `"wb"` / `"vy"` / `"vg"` / `"uz"` / `"uq"` / `"up"`),
 2. reading each referencing class's static-field block (`Il2CppClass.static_fields`
    at `+0xB8`),
-3. accepting the block only if its `+0xA8` slot points at a valid `StageCache`
+3. accepting the block only if its `+0x128` slot points at a valid `StageCache`
    instance (self-validating).
 
 The reader then reads `StageCache.StageInfoData (+0x10) -> StageKey` live and
@@ -110,25 +110,29 @@ The exe caches resolved addresses in `%LOCALAPPDATA%\tbh-companion\cache.txt`
 
 Pass `--no-cache` (exe) / `-NoCache` (scripts) to force a full rescan.
 
-## Field offsets (Il2CppDumper, game build 1.3.2)
+## Field offsets (Il2CppDumper, game build 1.4.2)
 
 Object instance fields begin at `+0x10` (klass ptr `+0x0`, monitor `+0x8`).
-Unchanged from 1.3.0 (1.3.2 only re-randomized inner field names in `xo.xi` /
-`xo.StageCache`; the live-stage class is still `xo.xi`). `CommonSaveData`
-gained `lastClearedStageKey` at 1.02.01 (+4 from `currentStageKey` onward).
-Live-stage class renamed `wh.wb` → `xo.xi` at 1.3.0 (`we.vy` → `wh.wb` at 1.02.05) and stayed `xo.xi` through 1.3.2; current `StageCache` static slot still
-`+0xA8` (moved `+0x88` → `+0xA8` at 1.02.01; field `bizb` → `bizp` @1.3.2). `PlayerSaveData.heroSaveDatas` is `+0x68` (`mailSaveDatas` sits
-at `+0x70`). `EStageType` includes `PLAGUE`, `CONTAMINACTBOSS`, and `EVENT` (added @1.3.0).
+At 1.4.0, `CommonSaveData` inserted `ActiveFormationPresetIndex` at `+0x5C`
+(+4 from `maxCompletedStage` onward; `lastClearedStageKey` was previously
+inserted at 1.02.01). `PlayerSaveData.heroSaveDatas` moved `+0x68` → `+0x88`
+(`mailSaveDatas` sits at `+0x90`). Live-stage class renamed `xo.xi` → `zt.zn`
+at 1.4.0 (`wh.wb` → `xo.xi` at 1.3.0, `we.vy` → `wh.wb` at 1.02.05) and stayed
+`zt.zn` at 1.4.2; current `StageCache` static slot moved `+0xA8` → `+0x120` @1.4.0
+→ `+0x128` @1.4.2 (field `bxeg` @1.4.2, was `bxdg` @1.4.0, `xo.xi.bizp` @1.3.2).
+`EStageType` gained `CRACK`, `MATERIALDUNGEON`, `GOLDDUNGEON`, `DEEPCRACK`, and
+`GUILDBOSS` at 1.4.0.
 
 ```
 PlayerSaveData.commonSaveData     +0x10
-PlayerSaveData.heroSaveDatas      +0x68   (List<HeroSaveData>: items +0x10, count +0x18; element ptrs from items+0x20)
+PlayerSaveData.heroSaveDatas      +0x88   (List<HeroSaveData>: items +0x10, count +0x18; element ptrs from items+0x20)
 CommonSaveData.ArrangedPetKey     +0x48   (int)
 CommonSaveData.arrangedHeroKey    +0x50   (int[]: length +0x18, elements +0x20)
-CommonSaveData.maxCompletedStage  +0x5C   (int)
-CommonSaveData.lastClearedStageKey +0x60  (int; inserted @1.02.01)
-CommonSaveData.currentStageKey    +0x64   (int)
-CommonSaveData.currentStageWave   +0x68   (int)
+CommonSaveData.ActiveFormationPresetIndex +0x5C (int; inserted @1.4.0)
+CommonSaveData.maxCompletedStage  +0x60   (int)
+CommonSaveData.lastClearedStageKey +0x64  (int; inserted @1.02.01)
+CommonSaveData.currentStageKey    +0x68   (int)
+CommonSaveData.currentStageWave   +0x6C   (int)
 HeroInfoData.HeroKey              +0x30   (int)
 HeroInfoData.HeroNameKey          +0x38   (System.String)
 HeroInfoData.ClassType            +0x48   (EEquipClassType: 1 Knight, 2 Ranger, 3 Sorcerer, 4 Priest, 5 Hunter, 6 Slayer)
@@ -138,15 +142,15 @@ HeroSaveData.IsUnLock             +0x18   (bool)
 HeroSaveData.HeroExp              +0x20   (double)
 StageInfoData.StageKey            +0x30   (int)
 StageInfoData.StageNameKey        +0x38   (System.String)
-StageInfoData.STAGETYPE           +0x40   (EStageType: 0 NORMAL, 1 ACTBOSS, 2 PLAGUE, 3 CONTAMINACTBOSS, 4 EVENT)
+StageInfoData.STAGETYPE           +0x40   (EStageType: 0 NORMAL, 1 ACTBOSS, 2 PLAGUE, 3 CONTAMINACTBOSS, 4 EVENT, 5 CRACK, 6 MATERIALDUNGEON, 7 GOLDDUNGEON, 8 DEEPCRACK, 9 GUILDBOSS)
 StageInfoData.STAGEDIFFICULTY     +0x44   (ESTAGEDIFFICULTY: 0 NORMAL,1 NIGHTMARE,2 HELL,3 TORMENT)
 StageInfoData.Act                 +0x48   (int)
 StageInfoData.StageNo             +0x4C   (int)
 StageInfoData.StageLevel          +0x50   (int)
 StageInfoData.WaveAmount          +0x54   (int)
-xo.StageCache.StageInfoData       +0x10   (bizw @1.3.2, was bizi @1.3.0)
+zt.StageCache.StageInfoData       +0x10   (bxeo @1.4.2, was bxdo @1.4.0, xo.StageCache.bizw @1.3.2)
 Il2CppClass.static_fields         +0xB8
-xo.xi static block -> StageCache  +0xA8   (bizp @1.3.2, was bizb @1.3.0)
+zt.zn static block -> StageCache  +0x128  (bxeg @1.4.2, moved +0x120 → +0x128 @1.4.2; was bxdg @1.4.0, xo.xi.bizp +0xA8 @1.3.2)
 ```
 
 ### Re-dumping after a game update

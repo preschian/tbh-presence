@@ -498,6 +498,20 @@ internal sealed class SoulstoneRunner
         return NavResult.Failed;
     }
 
+    private static int[] ParseSoulStoneKeys(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return Array.Empty<int>();
+        var result = new List<int>();
+        var tokens = raw.Split(new[] { ',', ';', '|', ' ', '\t', '\r', '\n' },
+            StringSplitOptions.RemoveEmptyEntries);
+        foreach (var tok in tokens)
+        {
+            if (int.TryParse(tok.Trim(), out int key) && key > 0 && !result.Contains(key))
+                result.Add(key);
+        }
+        return result.ToArray();
+    }
+
     // Cleared Act Boss / Contamin Act Boss stages on an enabled tier that the
     // account can pay for, best first (highest tier, then the deepest act).
     // Contamin keys live outside the normal maxCompleted range, so those stages
@@ -535,23 +549,36 @@ internal sealed class SoulstoneRunner
             bool contamin = stage.STAGETYPE == EStageType.CONTAMINACTBOSS;
             if (stage.STAGETYPE != EStageType.ACTBOSS && !contamin) continue;
             if (!contamin && stage.StageKey > maxCompleted) continue; // never entered / never cleared
-            int stoneKey = stage.SoulStoneItemKey;
-            if (stoneKey <= 0) continue;
+            var stoneKeys = ParseSoulStoneKeys(stage.SoulStoneItemKey);
+            if (stoneKeys.Length == 0) continue;
             cleared++;
             if (!tiers.Contains((int)stage.STAGEDIFFICULTY)) { offTier++; continue; }
 
-            if (!counts.TryGetValue(stoneKey, out int owned))
-            {
-                owned = GameInterop.ItemCount(stoneKey);
-                counts[stoneKey] = owned;
-            }
-            if (owned < 0) { unknownStones++; continue; }
-
             int cost = Math.Max(1, stage.SoulStoneAmount);
-            if (owned < cost) { unaffordable++; continue; }
-
-            found.Add(new Target(stage.StageKey, stage.Act, stage.StageNo, stage.STAGEDIFFICULTY,
-                stage.STAGETYPE, stoneKey, cost, owned));
+            bool added = false;
+            bool anyKnown = false;
+            foreach (int stoneKey in stoneKeys)
+            {
+                if (!counts.TryGetValue(stoneKey, out int owned))
+                {
+                    owned = GameInterop.ItemCount(stoneKey);
+                    counts[stoneKey] = owned;
+                }
+                if (owned < 0) continue;
+                anyKnown = true;
+                if (owned >= cost)
+                {
+                    found.Add(new Target(stage.StageKey, stage.Act, stage.StageNo, stage.STAGEDIFFICULTY,
+                        stage.STAGETYPE, stoneKey, cost, owned));
+                    added = true;
+                    break;
+                }
+            }
+            if (!added)
+            {
+                if (!anyKnown) unknownStones++;
+                else unaffordable++;
+            }
         }
 
         // Highest tier first, then the deepest act within it: the stones a tier
@@ -789,11 +816,13 @@ internal sealed class SoulstoneRunner
                 var stage = stages[i];
                 if (stage == null || (stage.STAGETYPE != EStageType.ACTBOSS
                     && stage.STAGETYPE != EStageType.CONTAMINACTBOSS)) continue;
-                int key = stage.SoulStoneItemKey;
-                if (key <= 0 || seen.ContainsKey(key)) continue;
-                seen[key] = stage.STAGEDIFFICULTY;
-                AutoSynthPlugin.Logger.LogInfo(
-                    $"dump: soulstone item {key} ({stage.STAGEDIFFICULTY}/{stage.STAGETYPE}) held={GameInterop.ItemCount(key)}");
+                foreach (int key in ParseSoulStoneKeys(stage.SoulStoneItemKey))
+                {
+                    if (seen.ContainsKey(key)) continue;
+                    seen[key] = stage.STAGEDIFFICULTY;
+                    AutoSynthPlugin.Logger.LogInfo(
+                        $"dump: soulstone item {key} ({stage.STAGEDIFFICULTY}/{stage.STAGETYPE}) held={GameInterop.ItemCount(key)}");
+                }
             }
 
             var targets = CollectTargets(out string reason);

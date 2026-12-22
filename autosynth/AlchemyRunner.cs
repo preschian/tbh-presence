@@ -427,8 +427,10 @@ internal sealed class AlchemyRunner
         if (AutoSynthPlugin.IsAlchemyProtected(info.ItemKey)) return false;
         try
         {
-            var manualLock = slot.Go_ManualLock;
-            if (manualLock != null && manualLock.activeInHierarchy) return false;
+            var manualLockRoot = slot._manualLockRoot;
+            if (manualLockRoot != null && manualLockRoot.activeInHierarchy) return false;
+            var manualLockIcon = slot._manualLockIcon;
+            if (manualLockIcon != null && manualLockIcon.gameObject.activeInHierarchy) return false;
             var reserved = slot.m_reservedIcon;
             if (reserved != null && reserved.activeInHierarchy) return false;
         }
