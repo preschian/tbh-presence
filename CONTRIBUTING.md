@@ -264,6 +264,7 @@ by committing the binary.
 - `AlchemyRunner.cs` — inventory-melting phase (`SlotInteractionManager.MoveToCube`).
 - `OfferingRunner.cs` — offering-coin phase (`EMaterialType.OFFERING` + `SlotInteractionManager.MoveToCube`).
 - `SoulstoneRunner.cs` — soulstone-spending phase (`UI_Portal` / `ActSlot` / `StageNode.button_Enter`).
+- `OfflineRewardDismiss.cs` — always-on dismisser for the startup `UI_OfflineReward` popup (skips `m_eventBanner`).
 - `GameInterop.cs` — signature-based access to obfuscated members (including
   box counts keyed by `EBoxType` + `EContentType` since 1.02.01).
 
