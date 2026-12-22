@@ -21,6 +21,7 @@ updates this plugin automatically. (Building it from source is covered in
 ## Use
 
 With `AutoStart` on (the default) the loop is already armed when the game starts.
+The plugin also automatically dismisses the startup **Offline Rewards** popup when it appears (always on, skipping its embedded event banner).
 Each armed cycle runs enabled phases in order: **Soulstone → Chest → Offering →
 Alchemy → Synthesis → Rune**. Turn on **Pause on mouse** in Status & Settings
 (`PauseOnActivity`) to stop clicking while you play; the loop starts a fresh

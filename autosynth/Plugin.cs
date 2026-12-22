@@ -17,7 +17,7 @@ namespace TbhAutoSynth;
 [BepInPlugin("com.pres.tbh.autosynth", "TBH Auto Synthesis", AutoSynthPlugin.Version)]
 public class AutoSynthPlugin : BasePlugin
 {
-    internal const string Version = "0.35.2";
+    internal const string Version = "0.36.0";
 
     internal static ManualLogSource Logger;
     private static ConfigFile _conf;
@@ -473,6 +473,8 @@ public class AutoSynthBehaviour : MonoBehaviour
             else AutoSynthPlugin.Logger.LogInfo("F9: cube panel not open");
         }
         if (KeyDown(KeyCode.F10)) DumpState();
+
+        OfflineRewardDismiss.Tick();
 
         if (!bootReady) return;
 
@@ -1419,6 +1421,7 @@ private System.Collections.Generic.Dictionary<int, int> _gradeByItemKey;
             _alchemy.Dump();
             _offering.Dump();
             _soulstones.Dump();
+            OfflineRewardDismiss.Dump();
         }
         catch (Exception e)
         {
