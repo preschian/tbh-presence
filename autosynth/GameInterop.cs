@@ -33,8 +33,10 @@ internal static class GameInterop
     static PropertyInfo _pMaterialType;
     static Type _dbType;
     static PropertyInfo _pStageInfoData;
-    static Type _saveHolderType, _stageCacheType;
+    static Type _saveHolderType, _stageCacheType, _liveStageType;
     static PropertyInfo _pPlayerSave, _pNodeStageCache, _pCacheStageInfo;
+    static PropertyInfo[] _pLiveStageCaches = Array.Empty<PropertyInfo>();
+    static PropertyInfo _pLiveStageCacheLearned;
     // A save-holder can expose more than one PlayerSaveData (live save + template);
     // keep them all so CommonSave can pick the live one.
     static PropertyInfo[] _playerSaveCandidates = Array.Empty<PropertyInfo>();
@@ -465,6 +467,8 @@ internal static class GameInterop
             $"playerSave=[{string.Join(",", Array.ConvertAll(_playerSaveCandidates, PName))}], " +
             $"stageCache={(_stageCacheType != null ? _stageCacheType.Name : "null")}, " +
             $"nodeStageCache={PName(_pNodeStageCache)}, cacheStageInfo={PName(_pCacheStageInfo)}, " +
+            $"liveStage={(_liveStageType != null ? _liveStageType.Name : "null")}, " +
+            $"liveStageCache=[{string.Join(",", Array.ConvertAll(_pLiveStageCaches, PName))}], " +
             $"itemCount={MName(_mItemCount)}, " +
             $"slotRef={(_tSlotRef != null ? _tSlotRef.Name : "null")}, " +
             $"execSlotAction={MName(_mExecuteSlotAction)}, buildSlotCtx={MName(_mBuildSlotContext)}, " +
@@ -1214,11 +1218,43 @@ internal static class GameInterop
         _stageCacheType = null;
         _pNodeStageCache = null;
         _pCacheStageInfo = null;
+        _liveStageType = null;
+        _pLiveStageCaches = Array.Empty<PropertyInfo>();
+        _pLiveStageCacheLearned = null;
         var next = typeof(TryStageEnterTryResult).GetProperty("NextStageCache", DeclInstance);
         _stageCacheType = next != null ? next.PropertyType : null;
         if (_stageCacheType == null) return;
         _pNodeStageCache = FirstPropNamed(typeof(StageNode), _stageCacheType.Name);
         _pCacheStageInfo = OnlyProp(_stageCacheType, typeof(StageInfoData), false);
+
+        const BindingFlags StaticDecl =
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        Type fallbackType = null;
+        PropertyInfo[] fallbackProps = Array.Empty<PropertyInfo>();
+        foreach (var t in AssemblyTypes())
+        {
+            if (t == null || t == _stageCacheType) continue;
+            var matches = new List<PropertyInfo>();
+            foreach (var p in t.GetProperties(StaticDecl))
+                if (p.CanRead && p.PropertyType == _stageCacheType) matches.Add(p);
+            if (matches.Count == 0) continue;
+            if (_stageCacheType.DeclaringType != null && t.DeclaringType == _stageCacheType.DeclaringType)
+            {
+                _liveStageType = t;
+                _pLiveStageCaches = matches.ToArray();
+                return;
+            }
+            if (fallbackType == null)
+            {
+                fallbackType = t;
+                fallbackProps = matches.ToArray();
+            }
+        }
+        if (fallbackType != null)
+        {
+            _liveStageType = fallbackType;
+            _pLiveStageCaches = fallbackProps;
+        }
     }
 
     static object _saveHolderInstance;
@@ -1286,8 +1322,82 @@ internal static class GameInterop
     // run in progression order, so "cleared" is simply StageKey <= this.
     internal static int MaxCompletedStage() => ReadSave(save => save.maxCompletedStage);
 
-    // The stage the hero is on right now, or -1 when unreadable.
-    internal static int CurrentStageKey() => ReadSave(save => save.currentStageKey);
+    // The autosave-backed stage key, which can lag behind live stage transitions.
+    internal static int SavedStageKey() => ReadSave(save => save.currentStageKey);
+
+    // Reads the live StageCache static field (e.g. zt.zn.bxeg -> StageInfoData.StageKey),
+    // or -1 when unavailable. When multiple static StageCache fields exist (e.g. previous
+    // and current), prefer the unique match with SavedStageKey(), else the last positive hit.
+    internal static int LiveStageKey()
+    {
+        Resolve();
+        if (_pCacheStageInfo == null || _pLiveStageCaches.Length == 0) return -1;
+
+        if (_pLiveStageCacheLearned != null)
+        {
+            int key = ReadStageCacheKey(_pLiveStageCacheLearned);
+            if (key > 0) return key;
+        }
+
+        var hits = new List<(PropertyInfo prop, int key)>();
+        foreach (var prop in _pLiveStageCaches)
+        {
+            int key = ReadStageCacheKey(prop);
+            if (key > 0) hits.Add((prop, key));
+        }
+        if (hits.Count == 0) return -1;
+        if (hits.Count == 1)
+        {
+            _pLiveStageCacheLearned = hits[0].prop;
+            AutoSynthPlugin.Logger.LogInfo(
+                $"interop: learned live stage cache {_liveStageType.Name}.{hits[0].prop.Name} (stage {hits[0].key})");
+            return hits[0].key;
+        }
+
+        int saved = SavedStageKey();
+        PropertyInfo chosenProp = null;
+        int chosenKey = -1;
+        if (saved > 0)
+        {
+            int savedMatches = 0;
+            foreach (var h in hits)
+            {
+                if (h.key == saved) { savedMatches++; chosenProp = h.prop; chosenKey = h.key; }
+            }
+            if (savedMatches != 1) { chosenProp = null; chosenKey = -1; }
+        }
+        if (chosenProp == null)
+        {
+            var last = hits[hits.Count - 1];
+            chosenProp = last.prop;
+            chosenKey = last.key;
+        }
+        _pLiveStageCacheLearned = chosenProp;
+        var summary = string.Join(", ", hits.ConvertAll(h => $"{h.prop.Name}={h.key}"));
+        AutoSynthPlugin.Logger.LogInfo(
+            $"interop: learned live stage cache {_liveStageType.Name}.{chosenProp.Name} (stage {chosenKey}; candidates: {summary})");
+        return chosenKey;
+    }
+
+    static int ReadStageCacheKey(PropertyInfo prop)
+    {
+        if (prop == null || _pCacheStageInfo == null) return -1;
+        try
+        {
+            var cache = prop.GetValue(null);
+            if (cache == null) return -1;
+            var info = _pCacheStageInfo.GetValue(cache) as StageInfoData;
+            return info != null && info.StageKey > 0 ? info.StageKey : -1;
+        }
+        catch { return -1; }
+    }
+
+    // The stage the hero is on right now (live StageCache first, autosave fallback), or -1 when unreadable.
+    internal static int CurrentStageKey()
+    {
+        int live = LiveStageKey();
+        return live > 0 ? live : SavedStageKey();
+    }
 
     static int ReadSave(Func<CommonSaveData, int> read)
     {

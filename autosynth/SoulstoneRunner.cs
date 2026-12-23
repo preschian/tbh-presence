@@ -799,7 +799,7 @@ internal sealed class SoulstoneRunner
                 $"actBossBoxes={GameInterop.BoxCount(EBoxType.ACTBOSS)} " +
                 $"plagueActBossBoxes={GameInterop.BoxCount(EBoxType.ACTBOSS, EContentType.PLAGUE)} " +
                 $"maxCompletedStage={GameInterop.MaxCompletedStage()} " +
-                $"currentStageKey={GameInterop.CurrentStageKey()} " +
+                $"currentStageKey={GameInterop.CurrentStageKey()} (live={GameInterop.LiveStageKey()} save={GameInterop.SavedStageKey()}) " +
                 $"canReadNodes={GameInterop.CanReadPortalNodes}");
 
             // One line per soulstone tier: which difficulty spends it and how many
