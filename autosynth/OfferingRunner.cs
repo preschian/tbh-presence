@@ -14,14 +14,16 @@ internal sealed class OfferingRunner
 {
     internal enum TickResult { InProgress, Done }
 
-    private enum Step { Recipe, Fill, Trigger, Settle, RefreshAway, RefreshBack, Restore, Finished }
+    private enum Step { Recipe, Fill, Trigger, Confirm, Settle, RefreshAway, RefreshBack, Restore, Finished }
 
     private const int MaxRecipeAttempts = 8;
+    private const int MaxConfirmAttempts = 4;
     private const int MaxSettleAttempts = 4;
 
     private Step _step;
     private int _recipeAttempts;
     private int _restoreAttempts;
+    private int _confirmAttempts;
     private int _settleAttempts;
     private int _offerings;
     private int _filledBeforeAdd = -1;
@@ -56,6 +58,7 @@ internal sealed class OfferingRunner
         _step = Step.Recipe;
         _recipeAttempts = 0;
         _restoreAttempts = 0;
+        _confirmAttempts = 0;
         _settleAttempts = 0;
         _offerings = 0;
         _filledBeforeAdd = -1;
@@ -84,6 +87,7 @@ internal sealed class OfferingRunner
                 case Step.Recipe: return TickRecipe(loud, ref nextDelay);
                 case Step.Fill: return TickFill(cube, ref nextDelay);
                 case Step.Trigger: return TickTrigger(cube, loud, ref nextDelay);
+                case Step.Confirm: return TickConfirm(cube, loud, ref nextDelay);
                 case Step.Settle: return TickSettle(cube, ref nextDelay);
                 case Step.RefreshAway: return TickRefreshAway(ref nextDelay);
                 case Step.RefreshBack: return TickRefreshBack(ref nextDelay);
@@ -213,12 +217,74 @@ internal sealed class OfferingRunner
             return TickResult.InProgress;
         }
 
+        var trig = cube.toggleButton_Trigger;
+        if (trig == null || !trig.gameObject.activeInHierarchy || !GameInterop.IsOn(trig))
+        {
+            string cost = null;
+            try { cost = trig != null && trig.m_offeringGoldText != null ? trig.m_offeringGoldText.text : null; }
+            catch { }
+            AutoSynthPlugin.Logger.LogWarning(
+                "offering: trigger is not ready" +
+                (string.IsNullOrEmpty(cost) ? "" : $" (cost='{cost}')") +
+                " — ending phase");
+            _step = Step.Restore;
+            return TickResult.InProgress;
+        }
+
         AutoSynthPlugin.Logger.LogInfo($"offering: running operation {_offerings + 1}");
-        GameInterop.Click(cube.toggleButton_Trigger, "offering trigger", loud);
-        _settleAttempts = 0;
-        _step = Step.Settle;
-        nextDelay = AutoSynthPlugin.AfterSynthDelay;
+        GameInterop.Click(trig, "offering trigger", loud);
+        _confirmAttempts = 0;
+        _step = Step.Confirm;
+        nextDelay = AutoSynthPlugin.AfterFillDelay;
         return TickResult.InProgress;
+    }
+
+    // Some offering items (e.g. relic/reliquary/plague offerings) open the Cube's
+    // shared confirmation panel (m_alchemyWarningPanel) before consuming the item.
+    private TickResult TickConfirm(UI_Cube cube, bool loud, ref float nextDelay)
+    {
+        var panel = cube.m_alchemyWarningPanel;
+        bool open = panel != null && panel.activeInHierarchy;
+        if (!open)
+        {
+            _settleAttempts = 0;
+            _step = Step.Settle;
+            nextDelay = _confirmAttempts > 0 ? AutoSynthPlugin.AfterFillDelay : AutoSynthPlugin.AfterSynthDelay;
+            return TickResult.InProgress;
+        }
+        if (_confirmAttempts >= MaxConfirmAttempts)
+        {
+            CloseWarningPanel(cube);
+            AutoSynthPlugin.Logger.LogWarning(
+                "offering: the confirmation panel stayed open — restoring Synthesis");
+            _step = Step.Restore;
+            return TickResult.InProgress;
+        }
+        _confirmAttempts++;
+        var confirm = cube.m_button_confirmAlchemy;
+        if (confirm != null && confirm.onClick != null)
+        {
+            confirm.onClick.Invoke();
+            AutoSynthPlugin.Logger.LogInfo("offering: confirmed the warning panel");
+            nextDelay = AutoSynthPlugin.AfterSynthDelay;
+            return TickResult.InProgress;
+        }
+        CloseWarningPanel(cube);
+        AutoSynthPlugin.Logger.LogWarning("offering: confirmation panel has no confirm button");
+        _step = Step.Restore;
+        return TickResult.InProgress;
+    }
+
+    private static void CloseWarningPanel(UI_Cube cube)
+    {
+        try
+        {
+            var panel = cube != null ? cube.m_alchemyWarningPanel : null;
+            if (panel == null || !panel.activeInHierarchy) return;
+            var close = cube.m_button_CloseWarningPanel;
+            if (close != null && close.onClick != null) close.onClick.Invoke();
+        }
+        catch { }
     }
 
     private TickResult TickSettle(UI_Cube cube, ref float nextDelay)
@@ -319,6 +385,7 @@ internal sealed class OfferingRunner
 
     private TickResult TickRestore(bool loud, ref float nextDelay)
     {
+        CloseWarningPanel(UnityEngine.Object.FindObjectOfType<UI_Cube>(true));
         if (!_recipeSwitched) return Finish(loud);
         _restoreAttempts++;
         if (_restoreAttempts == 1)
